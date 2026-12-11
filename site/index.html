@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#f4f3ef">
+    <meta name="description" content="Merge DJI AEB photo brackets into HDR previews, right in your browser.">
+    <title>Jordan's Photo Tools · AEB HDR Studio</title>
+    <link rel="icon" href="favicon.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="styles.css">
+    <script src="app.js" defer></script>
+  </head>
+  <body>
+    <main class="page-shell">
+      <header class="masthead">
+        <a class="wordmark" href="./">JORDAN'S <span>PHOTO TOOLS</span></a>
+        <span class="privacy-note"><span class="privacy-dot"></span> Private by design</span>
+      </header>
+
+      <section class="intro" aria-labelledby="page-title">
+        <p class="eyebrow">AEB HDR STUDIO · DJI MINI 3 READY</p>
+        <h1 id="page-title">Bring every bracket<br>into its <em>best light.</em></h1>
+        <p class="intro-copy">Blend your aerial exposures into balanced, client-ready previews. Pick a set of photos and review the results before delivery.</p>
+      </section>
+
+      <section class="studio-panel" aria-labelledby="merge-title">
+        <div class="section-heading">
+          <div>
+            <p class="eyebrow">01 / YOUR BRACKETS</p>
+            <h2 id="merge-title">Choose your AEB photos</h2>
+          </div>
+          <span class="step-badge">BROWSER-BASED</span>
+        </div>
+
+        <label class="drop-zone" for="photos">
+          <span class="upload-mark" aria-hidden="true">↑</span>
+          <span class="drop-title">Select your exposure photos</span>
+          <span class="drop-hint">JPEG or PNG · select all photos from one shoot</span>
+          <span class="browse-button">Browse photos</span>
+          <input id="photos" type="file" accept=".jpg,.jpeg,.png,image/jpeg,image/png" multiple>
+        </label>
+
+        <div class="controls-row">
+          <label for="bracket-size">Photos in each bracket</label>
+          <select id="bracket-size">
+            <option value="3" selected>3 exposures · standard AEB</option>
+            <option value="5">5 exposures</option>
+            <option value="2">2 exposures</option>
+            <option value="4">4 exposures</option>
+            <option value="6">6 exposures</option>
+            <option value="7">7 exposures</option>
+            <option value="8">8 exposures</option>
+            <option value="9">9 exposures</option>
+          </select>
+        </div>
+
+        <div id="selection" class="selection" aria-live="polite"></div>
+        <button id="merge" class="merge-button" type="button" disabled>Merge my brackets <span aria-hidden="true">→</span></button>
+        <p id="status" class="status" role="status" aria-live="polite">Choose your photos to get started.</p>
+      </section>
+
+      <section id="results" class="results" aria-labelledby="results-title" hidden>
+        <div class="section-heading">
+          <div>
+            <p class="eyebrow">02 / REVIEW YOUR PREVIEWS</p>
+            <h2 id="results-title">Your merged shots</h2>
+          </div>
+        </div>
+        <p class="results-note">Automated checks are a helpful first look. Give every image a final visual review before sharing it with clients.</p>
+        <div id="gallery" class="gallery"></div>
+      </section>
+
+      <footer>
+        <p><strong>Your photos stay yours.</strong> Everything runs locally in this browser; no photos are uploaded or saved on a server.</p>
+        <p>Previews are tone-mapped JPEGs. Use them as a polished starting point, not a high-bit-depth HDR master.</p>
+      </footer>
+    </main>
+  </body>
+</html>
