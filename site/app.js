@@ -1,8 +1,9 @@
 "use strict";
 
 const MAX_IMAGE_EDGE = 2000;
-const REGISTRATION_EDGE = 180;
+const REGISTRATION_SAMPLE_STEP = 4;
 const MAX_SHIFT = 8;
+const MAX_PYRAMID_LEVELS = 5;
 const CLIPPING_REVIEW_PERCENT = 2;
 const SHARPNESS_REVIEW_THRESHOLD = 50;
 
@@ -53,32 +54,17 @@ function luminancePixels(imageData) {
   return gray;
 }
 
-function registrationImage(imageData) {
-  const scale = Math.min(1, REGISTRATION_EDGE / Math.max(imageData.width, imageData.height));
-  const width = Math.max(1, Math.round(imageData.width * scale));
-  const height = Math.max(1, Math.round(imageData.height * scale));
-  const source = luminancePixels(imageData);
-  const gray = new Float32Array(width * height);
-
-  for (let y = 0; y < height; y++) {
-    const sourceY = Math.min(imageData.height - 1, Math.round((y * imageData.height) / height));
-    for (let x = 0; x < width; x++) {
-      const sourceX = Math.min(imageData.width - 1, Math.round((x * imageData.width) / width));
-      gray[y * width + x] = source[sourceY * imageData.width + sourceX];
-    }
-  }
-  return { gray, width, height };
-}
-
 function findTranslation(reference, candidate) {
-  const ref = registrationImage(reference);
-  const other = registrationImage(candidate);
-  if (ref.width !== other.width || ref.height !== other.height) {
+  if (reference.width !== candidate.width || reference.height !== candidate.height) {
     throw new Error("All photos in a bracket must have the same dimensions.");
   }
 
-  const limitX = Math.min(MAX_SHIFT, Math.floor(ref.width / 5));
-  const limitY = Math.min(MAX_SHIFT, Math.floor(ref.height / 5));
+  const ref = luminancePixels(reference);
+  const other = luminancePixels(candidate);
+  const width = reference.width;
+  const height = reference.height;
+  const limitX = Math.min(MAX_SHIFT, Math.floor(width / 5));
+  const limitY = Math.min(MAX_SHIFT, Math.floor(height / 5));
   let best = { x: 0, y: 0, score: -Infinity };
   const margin = Math.max(limitX, limitY) + 1;
 
@@ -91,12 +77,12 @@ function findTranslation(reference, candidate) {
       let sumAB = 0;
       let count = 0;
 
-      for (let y = margin; y < ref.height - margin; y += 2) {
-        const refRow = y * ref.width;
-        const otherRow = (y + dy) * other.width;
-        for (let x = margin; x < ref.width - margin; x += 2) {
-          const a = ref.gray[refRow + x];
-          const b = other.gray[otherRow + x + dx];
+      for (let y = margin; y < height - margin; y += REGISTRATION_SAMPLE_STEP) {
+        const refRow = y * width;
+        const otherRow = (y + dy) * width;
+        for (let x = margin; x < width - margin; x += REGISTRATION_SAMPLE_STEP) {
+          const a = ref[refRow + x];
+          const b = other[otherRow + x + dx];
           sumA += a;
           sumB += b;
           sumAA += a * a;
@@ -114,9 +100,7 @@ function findTranslation(reference, candidate) {
     }
   }
 
-  const scaleX = reference.width / ref.width;
-  const scaleY = reference.height / ref.height;
-  return { x: best.x * scaleX, y: best.y * scaleY };
+  return { x: best.x, y: best.y };
 }
 
 function alignBracket(images) {
@@ -150,61 +134,227 @@ function alignBracket(images) {
   });
 }
 
-function mergeExposures(images) {
-  const { width, height } = images[0];
-  const grayImages = images.map(luminancePixels);
-  const output = new ImageData(width, height);
-  const pixelCount = width * height;
-  let clipped = 0;
+function downsamplePixels(source, width, height, channels) {
+  const nextWidth = Math.max(1, Math.ceil(width / 2));
+  const nextHeight = Math.max(1, Math.ceil(height / 2));
+  const next = new Float32Array(nextWidth * nextHeight * channels);
 
+  for (let y = 0; y < nextHeight; y++) {
+    for (let x = 0; x < nextWidth; x++) {
+      const target = (y * nextWidth + x) * channels;
+      let count = 0;
+      for (let dy = 0; dy < 2; dy++) {
+        const sourceY = y * 2 + dy;
+        if (sourceY >= height) continue;
+        for (let dx = 0; dx < 2; dx++) {
+          const sourceX = x * 2 + dx;
+          if (sourceX >= width) continue;
+          const sourceOffset = (sourceY * width + sourceX) * channels;
+          for (let channel = 0; channel < channels; channel++) {
+            next[target + channel] += source[sourceOffset + channel];
+          }
+          count++;
+        }
+      }
+      for (let channel = 0; channel < channels; channel++) {
+        next[target + channel] /= count;
+      }
+    }
+  }
+  return { data: next, width: nextWidth, height: nextHeight };
+}
+
+function upsamplePixels(source, sourceWidth, sourceHeight, width, height, channels) {
+  const expanded = new Float32Array(width * height * channels);
+  const scaleX = sourceWidth / width;
+  const scaleY = sourceHeight / height;
+
+  for (let y = 0; y < height; y++) {
+    const sourceY = Math.max(0, (y + 0.5) * scaleY - 0.5);
+    const y0 = Math.floor(sourceY);
+    const y1 = Math.min(sourceHeight - 1, y0 + 1);
+    const fractionY = sourceY - y0;
+    for (let x = 0; x < width; x++) {
+      const sourceX = Math.max(0, (x + 0.5) * scaleX - 0.5);
+      const x0 = Math.floor(sourceX);
+      const x1 = Math.min(sourceWidth - 1, x0 + 1);
+      const fractionX = sourceX - x0;
+      const target = (y * width + x) * channels;
+      const topLeft = (y0 * sourceWidth + x0) * channels;
+      const topRight = (y0 * sourceWidth + x1) * channels;
+      const bottomLeft = (y1 * sourceWidth + x0) * channels;
+      const bottomRight = (y1 * sourceWidth + x1) * channels;
+
+      for (let channel = 0; channel < channels; channel++) {
+        const top =
+          source[topLeft + channel] * (1 - fractionX) +
+          source[topRight + channel] * fractionX;
+        const bottom =
+          source[bottomLeft + channel] * (1 - fractionX) +
+          source[bottomRight + channel] * fractionX;
+        expanded[target + channel] = top * (1 - fractionY) + bottom * fractionY;
+      }
+    }
+  }
+  return expanded;
+}
+
+function createWeightPyramid(image) {
+  const { width, height, data } = image;
+  const gray = luminancePixels(image);
+  const weights = new Float32Array(width * height);
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
       const pixel = y * width + x;
       const offset = pixel * 4;
-      let weightSum = 0;
-      let red = 0;
-      let green = 0;
-      let blue = 0;
+      const r = data[offset] / 255;
+      const g = data[offset + 1] / 255;
+      const b = data[offset + 2] / 255;
+      const center = gray[pixel];
+      const left = x > 0 ? gray[pixel - 1] : center;
+      const right = x + 1 < width ? gray[pixel + 1] : center;
+      const above = y > 0 ? gray[pixel - width] : center;
+      const below = y + 1 < height ? gray[pixel + width] : center;
+      const contrast = Math.abs(4 * center - left - right - above - below);
+      const average = (r + g + b) / 3;
+      const saturation = Math.sqrt(
+        ((r - average) ** 2 + (g - average) ** 2 + (b - average) ** 2) / 3
+      );
+      const luminance = center / 255;
+      const exposure = Math.exp(-((luminance - 0.5) ** 2) / (2 * 0.2 ** 2));
+      weights[pixel] = Math.max(contrast, 0.0001) * (saturation + 0.0001) * exposure;
+    }
+  }
 
-      for (let imageIndex = 0; imageIndex < images.length; imageIndex++) {
-        const data = images[imageIndex].data;
-        const r = data[offset] / 255;
-        const g = data[offset + 1] / 255;
-        const b = data[offset + 2] / 255;
-        const center = grayImages[imageIndex][pixel];
-        const left = x > 0 ? grayImages[imageIndex][pixel - 1] : center;
-        const right = x + 1 < width ? grayImages[imageIndex][pixel + 1] : center;
-        const above = y > 0 ? grayImages[imageIndex][pixel - width] : center;
-        const below = y + 1 < height ? grayImages[imageIndex][pixel + width] : center;
-        const contrast = Math.abs(4 * center - left - right - above - below);
-        const saturation = Math.sqrt(
-          ((r - g) ** 2 + (g - b) ** 2 + (b - r) ** 2) / 3
+  const pyramid = [weights];
+  let levelWidth = width;
+  let levelHeight = height;
+  while (
+    pyramid.length < MAX_PYRAMID_LEVELS &&
+    (levelWidth > 1 || levelHeight > 1)
+  ) {
+    const next = downsamplePixels(
+      pyramid[pyramid.length - 1],
+      levelWidth,
+      levelHeight,
+      1
+    );
+    pyramid.push(next.data);
+    levelWidth = next.width;
+    levelHeight = next.height;
+  }
+  return pyramid;
+}
+
+function mergeExposures(images) {
+  const { width, height } = images[0];
+  const weightPyramids = images.map(createWeightPyramid);
+  const levelWidths = [width];
+  const levelHeights = [height];
+  while (levelWidths.length < weightPyramids[0].length) {
+    const previousLevel = levelWidths.length - 1;
+    levelWidths.push(Math.max(1, Math.ceil(levelWidths[previousLevel] / 2)));
+    levelHeights.push(Math.max(1, Math.ceil(levelHeights[previousLevel] / 2)));
+  }
+
+  const weightSums = levelWidths.map((levelWidth, level) => {
+    const sum = new Float32Array(levelWidth * levelHeights[level]);
+    for (const pyramid of weightPyramids) {
+      const weights = pyramid[level];
+      for (let pixel = 0; pixel < sum.length; pixel++) {
+        sum[pixel] += weights[pixel];
+      }
+    }
+    return sum;
+  });
+  const fusedPyramid = levelWidths.map(
+    (levelWidth, level) => new Float32Array(levelWidth * levelHeights[level] * 3)
+  );
+
+  for (let imageIndex = 0; imageIndex < images.length; imageIndex++) {
+    const image = images[imageIndex];
+    let gaussian = new Float32Array(width * height * 3);
+    for (let pixel = 0; pixel < width * height; pixel++) {
+      const sourceOffset = pixel * 4;
+      const targetOffset = pixel * 3;
+      gaussian[targetOffset] = image.data[sourceOffset];
+      gaussian[targetOffset + 1] = image.data[sourceOffset + 1];
+      gaussian[targetOffset + 2] = image.data[sourceOffset + 2];
+    }
+
+    for (let level = 0; level < levelWidths.length; level++) {
+      let laplacian = gaussian;
+      if (level + 1 < levelWidths.length) {
+        const next = downsamplePixels(
+          gaussian,
+          levelWidths[level],
+          levelHeights[level],
+          3
         );
-        const exposure = Math.exp(
-          -((r - 0.5) ** 2 + (g - 0.5) ** 2 + (b - 0.5) ** 2) / (2 * 0.2 ** 2)
+        const expanded = upsamplePixels(
+          next.data,
+          next.width,
+          next.height,
+          levelWidths[level],
+          levelHeights[level],
+          3
         );
-        const weight = Math.max(contrast, 0.0001) * (saturation + 0.0001) * exposure;
-        weightSum += weight;
-        red += data[offset] * weight;
-        green += data[offset + 1] * weight;
-        blue += data[offset + 2] * weight;
+        laplacian = new Float32Array(gaussian.length);
+        for (let value = 0; value < gaussian.length; value++) {
+          laplacian[value] = gaussian[value] - expanded[value];
+        }
+        gaussian = next.data;
       }
 
-      const divisor = weightSum || 1;
-      output.data[offset] = red / divisor;
-      output.data[offset + 1] = green / divisor;
-      output.data[offset + 2] = blue / divisor;
-      output.data[offset + 3] = 255;
-      if (
-        output.data[offset] <= 2 ||
-        output.data[offset + 1] <= 2 ||
-        output.data[offset + 2] <= 2 ||
-        output.data[offset] >= 253 ||
-        output.data[offset + 1] >= 253 ||
-        output.data[offset + 2] >= 253
-      ) {
-        clipped++;
+      const weights = weightPyramids[imageIndex][level];
+      const sum = weightSums[level];
+      const fused = fusedPyramid[level];
+      for (let pixel = 0; pixel < sum.length; pixel++) {
+        const weight = weights[pixel] / Math.max(sum[pixel], 1e-20);
+        const offset = pixel * 3;
+        fused[offset] += laplacian[offset] * weight;
+        fused[offset + 1] += laplacian[offset + 1] * weight;
+        fused[offset + 2] += laplacian[offset + 2] * weight;
       }
+    }
+  }
+
+  let reconstructed = fusedPyramid[fusedPyramid.length - 1];
+  let reconstructedWidth = levelWidths[levelWidths.length - 1];
+  let reconstructedHeight = levelHeights[levelHeights.length - 1];
+  for (let level = fusedPyramid.length - 2; level >= 0; level--) {
+    const expanded = upsamplePixels(
+      reconstructed,
+      reconstructedWidth,
+      reconstructedHeight,
+      levelWidths[level],
+      levelHeights[level],
+      3
+    );
+    const details = fusedPyramid[level];
+    for (let value = 0; value < expanded.length; value++) {
+      expanded[value] += details[value];
+    }
+    reconstructed = expanded;
+    reconstructedWidth = levelWidths[level];
+    reconstructedHeight = levelHeights[level];
+  }
+
+  const output = new ImageData(width, height);
+  const pixelCount = width * height;
+  let clipped = 0;
+  for (let pixel = 0; pixel < pixelCount; pixel++) {
+    const sourceOffset = pixel * 3;
+    const outputOffset = pixel * 4;
+    const red = Math.max(0, Math.min(255, reconstructed[sourceOffset]));
+    const green = Math.max(0, Math.min(255, reconstructed[sourceOffset + 1]));
+    const blue = Math.max(0, Math.min(255, reconstructed[sourceOffset + 2]));
+    output.data[outputOffset] = red;
+    output.data[outputOffset + 1] = green;
+    output.data[outputOffset + 2] = blue;
+    output.data[outputOffset + 3] = 255;
+    if (red <= 2 || green <= 2 || blue <= 2 || red >= 253 || green >= 253 || blue >= 253) {
+      clipped++;
     }
   }
 
