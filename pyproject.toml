@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "jordans-photo-tools"
+version = "0.1.0"
+description = "Merge DJI AEB photo brackets into HDR previews for review."
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = ["numpy>=1.26,<3", "opencv-python-headless>=4.11,<5"]
+
+[project.scripts]
+jordans-photo-tools = "jordans_photo_tools.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["jordans_photo_tools*"]
