@@ -1,6 +1,5 @@
 "use strict";
 
-const MAX_IMAGE_EDGE = 2000;
 const REGISTRATION_SAMPLE_STEP = 4;
 const MAX_SHIFT = 8;
 const MAX_PYRAMID_LEVELS = 5;
@@ -120,17 +119,24 @@ function alignBracket(images) {
     throw new Error("Could not find a usable overlap between these photos.");
   }
 
+  const alignedWidth = right - left;
+  const alignedHeight = bottom - top;
   return images.map((image, index) => {
-    const source = document.createElement("canvas");
-    source.width = width;
-    source.height = height;
-    source.getContext("2d").putImageData(image, 0, 0);
-    const canvas = document.createElement("canvas");
-    canvas.width = width;
-    canvas.height = height;
-    const context = canvas.getContext("2d", { willReadFrequently: true });
-    context.drawImage(source, -offsets[index].x, -offsets[index].y);
-    return context.getImageData(left, top, right - left, bottom - top);
+    const offset = offsets[index];
+    if (left === 0 && top === 0 && right === width && bottom === height) {
+      return image;
+    }
+
+    const aligned = new ImageData(alignedWidth, alignedHeight);
+    for (let y = 0; y < alignedHeight; y++) {
+      const sourceStart = ((top + y + offset.y) * width + left + offset.x) * 4;
+      const targetStart = y * alignedWidth * 4;
+      aligned.data.set(
+        image.data.subarray(sourceStart, sourceStart + alignedWidth * 4),
+        targetStart
+      );
+    }
+    return aligned;
   });
 }
 
@@ -398,12 +404,12 @@ function drawResult(report, sourceNames, bracketNumber) {
   return new Promise((resolve, reject) => {
     canvas.toBlob((blob) => {
       if (!blob) {
-        reject(new Error("Could not create a JPEG preview."));
+        reject(new Error("Could not create a PNG preview."));
         return;
       }
       const url = URL.createObjectURL(blob);
       resultUrls.push(url);
-      const fileName = `bracket_${String(bracketNumber).padStart(3, "0")}_hdr.jpg`;
+      const fileName = `bracket_${String(bracketNumber).padStart(3, "0")}_hdr.png`;
       const card = document.createElement("article");
       card.className = "result-card";
 
@@ -440,12 +446,12 @@ function drawResult(report, sourceNames, bracketNumber) {
       download.className = "download-link";
       download.href = url;
       download.download = fileName;
-      download.textContent = "Download JPEG";
+      download.textContent = "Download full-resolution PNG";
       body.append(titleRow, sources, metrics, download);
       card.append(preview, body);
       gallery.append(card);
       resolve();
-    }, "image/jpeg", 0.94);
+    }, "image/png");
   });
 }
 
@@ -456,16 +462,15 @@ async function prepareBracket(files) {
     if (bitmaps.some((image) => image.width !== reference.width || image.height !== reference.height)) {
       throw new Error("All photos in a bracket must have the same dimensions.");
     }
-    const scale = Math.min(1, MAX_IMAGE_EDGE / Math.max(reference.width, reference.height));
-    const width = Math.max(1, Math.round(reference.width * scale));
-    const height = Math.max(1, Math.round(reference.height * scale));
+    const width = reference.width;
+    const height = reference.height;
     const pixels = [];
     for (const image of bitmaps) {
       const canvas = document.createElement("canvas");
       canvas.width = width;
       canvas.height = height;
       const context = canvas.getContext("2d", { willReadFrequently: true });
-      context.drawImage(image, 0, 0, width, height);
+      context.drawImage(image, 0, 0);
       pixels.push(context.getImageData(0, 0, width, height));
     }
     return pixels;
