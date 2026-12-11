@@ -30,3 +30,14 @@ sharpness. They are only a screening aid, not a substitute for checking each
 image. The output is a tone-mapped JPEG for client delivery rather than a
 high-bit-depth HDR master. DNG/RAW inputs are not supported; export JPEGs from
 the camera or DJI software first.
+
+## GitHub Pages site
+
+The browser version is in [`site/`](site/) and merges JPEG/PNG brackets on your
+device. It does not upload photos. Select one shoot's images, choose the number
+of exposures per bracket, and download each merged preview after reviewing it.
+
+To publish the site, open the repository's **Settings → Pages**, choose
+**GitHub Actions** as the build and deployment source, then push to `main`.
+The workflow at `.github/workflows/pages.yml` publishes the `site/` folder.
+The deployment URL appears in the workflow run and the Pages settings.
