@@ -16,6 +16,7 @@ class TestImageData {
 
 function loadImageTools() {
   const elements = new Map();
+  const canvases = [];
   const document = {
     querySelector(selector) {
       if (!elements.has(selector)) {
@@ -23,11 +24,33 @@ function loadImageTools() {
       }
       return elements.get(selector);
     },
+    createElement(tagName) {
+      assert.equal(tagName, "canvas");
+      const canvas = {
+        width: 0,
+        height: 0,
+        getContext() {
+          return {
+            drawImage() {},
+            getImageData() {
+              return { width: canvas.width, height: canvas.height };
+            },
+          };
+        },
+      };
+      canvases.push(canvas);
+      return canvas;
+    },
   };
-  const context = { document, ImageData: TestImageData };
+  const context = {
+    document,
+    ImageData: TestImageData,
+    createImageBitmap: async (image) => image,
+    testCanvases: canvases,
+  };
   const app = readFileSync(join(__dirname, "../site/app.js"), "utf8");
   vm.runInNewContext(
-    `${app}\nglobalThis.imageTools = { findTranslation, mergeExposures };`,
+    `${app}\nglobalThis.imageTools = { findTranslation, mergeExposures, prepareBracket, canvases: testCanvases };`,
     context
   );
   return context.imageTools;
@@ -83,4 +106,23 @@ test("multiscale fusion preserves identical exposures", () => {
 
   const result = mergeExposures([reference, reference, reference]);
   assert.deepEqual(Array.from(result.image.data), Array.from(reference.data));
+});
+
+test("bracket preparation preserves native source dimensions", async () => {
+  const { prepareBracket, canvases } = loadImageTools();
+  const bitmaps = [0, 1, 2].map(() => ({
+    width: 4000,
+    height: 3000,
+    close() {},
+  }));
+
+  const images = await prepareBracket(bitmaps);
+  assert.deepEqual(
+    Array.from(images, ({ width, height }) => [width, height]),
+    [[4000, 3000], [4000, 3000], [4000, 3000]]
+  );
+  assert.deepEqual(
+    canvases.map(({ width, height }) => [width, height]),
+    [[4000, 3000], [4000, 3000], [4000, 3000]]
+  );
 });

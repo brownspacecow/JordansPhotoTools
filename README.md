@@ -33,9 +33,11 @@ the camera or DJI software first.
 
 ## GitHub Pages site
 
-The browser version is in [`site/`](site/) and merges JPEG/PNG brackets on your
-device. It does not upload photos. Select one shoot's images, choose the number
-of exposures per bracket, and download each merged preview after reviewing it.
+The browser version is in [`site/`](site/) and merges JPEG/PNG brackets at
+their native pixel scale on your device without resizing. It does not upload
+photos. Alignment can trim small misaligned borders. Select one shoot's
+images, choose the number of exposures per bracket, and download each
+lossless PNG preview after reviewing it.
 
 To publish the site, open the repository's **Settings → Pages**, choose
 **GitHub Actions** as the build and deployment source, then push to `main`.
